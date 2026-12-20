@@ -6,6 +6,7 @@ const baseURL = process.env.BASE_URL ?? "http://localhost:4325";
 
 export default defineConfig({
   testDir: "tests",
+  testIgnore: "api/**",                     // node:test unit tests for the form function (npm run test:api)
   fullyParallel: true,
   reporter: [["list"]],
   use: { baseURL },

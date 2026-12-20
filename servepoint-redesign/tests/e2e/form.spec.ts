@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 // Request form (docs/05 section 4, docs/07 section 5): two steps, validation, summary, click-to-call.
-// The final POST is not sent: Netlify Forms answers only on a Netlify deploy (docs/07 section 5.3).
+// The final POST is not sent here: the email function (api/request-service.ts) runs only on Vercel. Its unit tests: npm run test:api.
 
 test("form: validation, two steps and a summary", async ({ page }) => {
   await page.goto("/request-service/");

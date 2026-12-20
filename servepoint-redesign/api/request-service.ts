@@ -1,0 +1,144 @@
+// Vercel Function: receives the request form (src/components/RequestForm.astro) and emails it to the office
+// through Resend (https://resend.com). See docs/16-deploy-vercel.md section 5.
+//
+// Environment variables (Vercel, Settings, Environment Variables):
+//   RESEND_API_KEY   required. The Resend API key
+//   FORM_TO_EMAIL    where requests are sent. Default: serve@servepointcanada.com. Several addresses: comma separated
+//   FORM_FROM_EMAIL  the sender. Default: "ServePoint website <onboarding@resend.dev>", which Resend only delivers to the
+//                    address that owns the Resend account. Verify the domain in Resend and use for example
+//                    "ServePoint website <website@servepointcanada.com>" to send to any address.
+
+const DEFAULT_TO = "serve@servepointcanada.com";
+const DEFAULT_FROM = "ServePoint website <onboarding@resend.dev>";
+const PHONE = "778-238-2797";
+const REF_RE = /^SP-\d{6}-[A-Z0-9]{4}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_FIELD = 5000;
+
+// Labels in the order they appear on the form. Fields of the services not chosen are disabled in the browser and not sent.
+const LABELS: [string, string][] = [
+  ["firm", "Firm or organization"],
+  ["name", "Name"],
+  ["email", "Email"],
+  ["phone", "Phone"],
+  ["court", "Court file number"],
+  ["matter", "Matter or file reference"],
+  ["service", "Service"],
+  ["urgency", "Urgency"],
+  ["recipient", "Person or company to be served"],
+  ["address", "Service address"],
+  ["deadline", "Deadline"],
+  ["notes", "Details"],
+  ["court_documents", "Documents to file or retrieve"],
+  ["court_registry", "Registry"],
+  ["court_deadline", "Deadline"],
+  ["court_return", "Return documents by"],
+  ["court_notes", "Details"],
+  ["search_company", "Company name or incorporation number"],
+  ["search_types", "Searches needed"],
+  ["search_deadline", "Deadline"],
+  ["search_notes", "Details"],
+  ["help_need", "What they need"],
+  ["help_party", "Person or company involved"],
+  ["help_deadline", "Deadline"],
+  ["help_address", "Service address"],
+  ["help_notes", "Details"],
+  ["topic", "Asked about"],
+  ["city", "City"],
+];
+
+const SERVICE_NAMES: Record<string, string> = {
+  "process-serving": "Process serving",
+  "court-filing": "Court filing",
+  "corporate-search": "Corporate search",
+  "not-sure": "Not sure, please advise",
+};
+
+function clean(v: string): string {
+  return v.replace(/\r\n?/g, "\n").trim().slice(0, MAX_FIELD);
+}
+
+function makeReference(now = new Date()): string {
+  const yy = String(now.getUTCFullYear()).slice(2);
+  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(now.getUTCDate()).padStart(2, "0");
+  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  return `SP-${yy}${mm}${dd}-${Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("")}`;
+}
+
+function page(status: number, heading: string, text: string): Response {
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${heading} | ServePoint Canada</title></head><body style="font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.5"><h1>${heading}</h1><p>${text}</p><p>Email <a href="mailto:${DEFAULT_TO}">${DEFAULT_TO}</a> or call <a href="tel:+17782382797">${PHONE}</a>.</p><p><a href="/request-service/">Back to the request form</a></p></body></html>`;
+  return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+function redirectTo(request: Request, ref: string): Response {
+  const url = new URL(`/request-service/received/?ref=${encodeURIComponent(ref)}`, request.url);
+  return new Response(null, { status: 303, headers: { Location: url.toString(), "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: Request): Promise<Response> {
+  const length = Number(request.headers.get("content-length") ?? 0);
+  if (length > 100_000) return page(413, "Request too large", "The request could not be sent.");
+
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return page(400, "Request not sent", "The form could not be read.");
+  }
+
+  const one = (k: string) => clean(String(form.get(k) ?? ""));
+  const all = (k: string) => form.getAll(k).map((v) => clean(String(v))).filter(Boolean);
+
+  const submittedRef = one("reference");
+  const ref = REF_RE.test(submittedRef) ? submittedRef : makeReference();
+
+  // Honeypot: a person never fills it. Answer as if it worked, and send nothing.
+  if (one("bot-field")) return redirectTo(request, ref);
+
+  const firm = one("firm");
+  const name = one("name");
+  const email = one("email");
+  if (!firm || !name || !EMAIL_RE.test(email)) {
+    return page(400, "Request not sent", "Your firm, your name and a valid email address are needed. Go back and check those fields.");
+  }
+
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    console.error("request-service: RESEND_API_KEY is not set");
+    return page(503, "Request not sent", "The form is not working right now, and your request was not received.");
+  }
+
+  const lines = [`Reference: ${ref}`, ""];
+  for (const [key, label] of LABELS) {
+    const values = key === "search_types" ? all(key) : [one(key)].filter(Boolean);
+    if (!values.length) continue;
+    let value = values.join(", ");
+    if (key === "service") value = SERVICE_NAMES[value] ?? value;
+    lines.push(value.includes("\n") ? `${label}:\n${value}` : `${label}: ${value}`);
+  }
+  const service = SERVICE_NAMES[one("service")] ?? "Service request";
+  const urgency = one("urgency");
+  const subject = `${service}${urgency && urgency !== "Standard" ? ` (${urgency})` : ""}: ${firm}, ${ref}`.replace(/[\r\n]+/g, " ");
+
+  const to = (process.env.FORM_TO_EMAIL || DEFAULT_TO).split(",").map((s) => s.trim()).filter(Boolean);
+  const from = process.env.FORM_FROM_EMAIL || DEFAULT_FROM;
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to, reply_to: email, subject, text: lines.join("\n") }),
+    });
+    if (!res.ok) {
+      console.error(`request-service: Resend answered ${res.status}: ${await res.text()}`);
+      return page(502, "Request not sent", "The form is not working right now, and your request was not received.");
+    }
+  } catch (err) {
+    console.error("request-service: could not reach Resend", err);
+    return page(502, "Request not sent", "The form is not working right now, and your request was not received.");
+  }
+
+  return redirectTo(request, ref);
+}

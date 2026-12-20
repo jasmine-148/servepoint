@@ -37,20 +37,26 @@ Changing a variable needs a redeploy, because the values are read at build time.
 
 On Netlify the policy is a header (`dist/_headers`). Vercel does not read that file, and a header in `vercel.json` cannot hold the script hashes, which change when an inline script changes. So `scripts/csp-headers.mjs` also writes the same policy into a `<meta http-equiv="Content-Security-Policy">` element at the top of every page's `<head>`. It is built from the same hashes in the same build step, so it cannot go stale. A meta element cannot carry `frame-ancestors`, `report-uri` or `sandbox`, and framing is covered by `X-Frame-Options: DENY`. `tests/csp.spec.ts` checks that every page carries the policy.
 
-## 5. The request form needs a handler (launch blocker on Vercel)
+## 5. The request form: emailed by a Vercel Function
 
-The request form (`src/components/RequestForm.astro`) was built for **Netlify Forms** (`data-netlify`, honeypot field). Netlify collects the submission at its edge. **Vercel does not**: the form posts to `/request-service/received/`, which is a static page, and a static page does not accept a POST. Until a handler exists, submissions on Vercel are not received. Pick one:
+Added 2026-12-20. The form posts to `/api/request-service` (`api/request-service.ts`). The function checks the honeypot and the required fields (firm, name, a valid email), emails the request through [Resend](https://resend.com) with the visitor's address as Reply-To, then answers 303 to `/request-service/received/?ref=SP-YYMMDD-XXXX`. With script the reference comes from the browser; without script the function makes one. If the email cannot be sent, the visitor gets a page that says the request was not received and gives the phone number and email address. Nothing is stored.
 
-1. **A Vercel Function** (`api/request-service.ts`) that checks the honeypot, validates the fields, sends the email (Resend, Postmark or SendGrid, with the key in an environment variable) and answers 303 to `/request-service/received/?ref=...`. Change the form `action` to `/api/request-service`. The policy already allows `form-action 'self'`.
-2. **A form service** (Formspree, Basin, Getform): set the form `action` to the service URL and add that host to `form-action` in `scripts/csp-headers.mjs`.
-3. **Stay on Netlify** for hosting, and use Vercel for nothing.
+Environment variables (Vercel, Settings, Environment Variables, Production and Preview):
 
-Until then the phone number, the email address and the "Email documents" instructions on the page are the working channels.
+| Name | Value |
+|---|---|
+| `RESEND_API_KEY` | required. Resend, API Keys, Create API key (sending access) |
+| `FORM_TO_EMAIL` | where requests go. Default `serve@servepointcanada.com`. Several: comma separated |
+| `FORM_FROM_EMAIL` | the sender. Default `ServePoint website <onboarding@resend.dev>`, which Resend delivers only to the address that owns the Resend account. To send to any address, verify `servepointcanada.com` in Resend (Domains, add the DNS records it lists at GoDaddy) and set for example `ServePoint website <website@servepointcanada.com>` |
+
+Redeploy after changing a variable. Unit tests: `npm run test:api`. Test submissions after launch: `docs/07` section 5.3.
+
+The Netlify attributes (`data-netlify`, `netlify-honeypot`) stay on the form and do nothing on Vercel. If the site moves back to Netlify, set the form `action` back to `/request-service/received/`.
 
 ## 6. Launch checklist
 
 1. Set the production domain (`docs/12` question 17), and `site` in `astro.config.mjs` if it differs from `https://servepointcanada.com`.
 2. Add `ALLOW_INDEXING=true` to Production and redeploy.
 3. Check that a page now says `index,follow`, `/robots.txt`, `/sitemap-index.xml`, a 404 URL, the nine redirects and a security-header scan.
-4. Run the form test submissions of `docs/07` section 5.3 against the handler chosen in section 5.
+4. Set the section 5 variables and run the form test submissions of `docs/07` section 5.3.
 5. Run Lighthouse on the production URL (`docs/07` section 7 budgets).

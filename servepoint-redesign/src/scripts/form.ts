@@ -260,7 +260,7 @@ function init(f: HTMLFormElement) {
   on("-edit1", () => go(1));
   on("-edit2", () => go(2));
 
-  // ---- Submit: validate, generate the reference, remember details, then post natively ----
+  // ---- Submit: validate, generate the reference, remember details, then post natively to the email function ----
   f.addEventListener("submit", (e) => {
     if (box.dataset.step !== "3") {
       e.preventDefault();
@@ -275,7 +275,8 @@ function init(f: HTMLFormElement) {
       if (remember.checked) localStorage.setItem(REMEMBER_KEY, JSON.stringify({ firm: get("firm")!.value, name: get("name")!.value, email: get("email")!.value, phone: get("phone")!.value }));
       else localStorage.removeItem(REMEMBER_KEY);
     } catch { /* ignore */ }
-    f.action = `/request-service/received/?ref=${encodeURIComponent(ref)}`;
+    // The form posts to /api/request-service (api/request-service.ts), which emails the request and redirects to
+    // /request-service/received/?ref=<this reference>.
     track("request_submit");
   });
 

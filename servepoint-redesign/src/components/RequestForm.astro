@@ -30,7 +30,7 @@ const searches = ["Company summary", "Director and officer search", "Registered 
 const detailsHelp = "A description, working hours, vehicle, previous attempts, building access.";
 ---
 
-<form id={p} class="request-form" name="request-service" method="POST" action="/request-service/received/" data-netlify="true" netlify-honeypot="bot-field" novalidate>
+<form id={p} class="request-form" name="request-service" method="POST" action="/api/request-service" data-netlify="true" netlify-honeypot="bot-field" novalidate>
   <input type="hidden" name="form-name" value="request-service" />
   <input type="hidden" name="reference" value="" />
   <input type="hidden" name="topic" value="" />
