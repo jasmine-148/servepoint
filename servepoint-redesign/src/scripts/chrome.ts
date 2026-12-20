@@ -31,6 +31,9 @@ if (mega && trigger && "showPopover" in mega) {
   mega.addEventListener("beforetoggle", (e) => {
     if ((e as ToggleEvent).newState === "open") mega.style.setProperty("--mega-x", `${trigger.getBoundingClientRect().left}px`);
   });
+  // The button's open look (background, turned arrow) follows aria-expanded, set from the popover's own toggle event.
+  // A :has(+ .mega:popover-open) selector was not always restyled on close, which left the button looking open.
+  mega.addEventListener("toggle", (e) => trigger.setAttribute("aria-expanded", String((e as ToggleEvent).newState === "open")));
   const open = () => {
     window.clearTimeout(timer);
     if (fine.matches && !mega.matches(":popover-open")) (mega as HTMLElement & { showPopover(): void }).showPopover();
