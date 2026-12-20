@@ -5,16 +5,19 @@ import { POST } from "../../api/request-service.ts";
 
 let sent: { url: string; body: any; headers: Record<string, string> }[] = [];
 let resendStatus = 200;
+let refuse = new Set<string>();
 
 beforeEach(() => {
   sent = [];
   resendStatus = 200;
+  refuse = new Set();
   process.env.RESEND_API_KEY = "test-key";
   delete process.env.FORM_TO_EMAIL;
   delete process.env.FORM_FROM_EMAIL;
   globalThis.fetch = (async (url: string, init: RequestInit) => {
-    sent.push({ url, body: JSON.parse(String(init.body)), headers: init.headers as Record<string, string> });
-    return new Response("{}", { status: resendStatus });
+    const body = JSON.parse(String(init.body));
+    sent.push({ url, body, headers: init.headers as Record<string, string> });
+    return new Response("{}", { status: refuse.has(body.to[0]) ? 403 : resendStatus });
   }) as typeof fetch;
 });
 
@@ -57,7 +60,7 @@ test("uses FORM_TO_EMAIL and FORM_FROM_EMAIL, and lists every search type", asyn
   process.env.FORM_TO_EMAIL = "one@example.com, two@example.com";
   process.env.FORM_FROM_EMAIL = "Site <web@example.com>";
   await post([...base.filter(([k]) => k !== "service"), ["service", "corporate-search"], ["search_types", "Company summary"], ["search_types", "Historical search"]]);
-  assert.deepEqual(sent[0].body.to, ["one@example.com", "two@example.com"]);
+  assert.deepEqual(sent.map((s) => s.body.to), [["one@example.com"], ["two@example.com"]]);
   assert.equal(sent[0].body.from, "Site <web@example.com>");
   assert.match(sent[0].body.text, /Searches needed: Company summary, Historical search/);
 });
@@ -82,9 +85,23 @@ test("missing required fields are refused", async () => {
 
 test("says the request was not sent when Resend fails or the key is missing", async () => {
   resendStatus = 500;
-  assert.equal((await post(base)).status, 502);
+  const failed = await post(base);
+  assert.equal(failed.status, 502);
+  assert.match(await failed.text(), /Error code: resend-500/);
   delete process.env.RESEND_API_KEY;
   const res = await post(base);
   assert.equal(res.status, 503);
-  assert.match(await res.text(), /was not received/);
+  const html = await res.text();
+  assert.match(html, /was not received/);
+  assert.match(html, /Error code: missing-key/);
+});
+
+test("one refused recipient does not stop the others", async () => {
+  process.env.FORM_TO_EMAIL = "office@example.com,owner@example.com";
+  refuse.add("office@example.com");
+  const res = await post(base);
+  assert.equal(res.status, 303);
+  assert.equal(sent.length, 2);
+  refuse.add("owner@example.com");
+  assert.equal((await post(base)).status, 502);
 });
