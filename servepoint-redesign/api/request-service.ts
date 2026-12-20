@@ -3,7 +3,8 @@
 //
 // Environment variables (Vercel, Settings, Environment Variables):
 //   RESEND_API_KEY   required. The Resend API key
-//   FORM_TO_EMAIL    where requests are sent. Default: serve@servepointcanada.com. Several addresses: comma separated
+//   FORM_TO_EMAIL    where requests are sent. Default: serve@servepointcanada.com. Several addresses: comma separated,
+//                    each gets its own copy
 //   FORM_FROM_EMAIL  the sender. Default: "ServePoint website <onboarding@resend.dev>", which Resend only delivers to the
 //                    address that owns the Resend account. Verify the domain in Resend and use for example
 //                    "ServePoint website <website@servepointcanada.com>" to send to any address.
@@ -67,8 +68,8 @@ function makeReference(now = new Date()): string {
   return `SP-${yy}${mm}${dd}-${Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("")}`;
 }
 
-function page(status: number, heading: string, text: string): Response {
-  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${heading} | ServePoint Canada</title></head><body style="font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.5"><h1>${heading}</h1><p>${text}</p><p>Email <a href="mailto:${DEFAULT_TO}">${DEFAULT_TO}</a> or call <a href="tel:+17782382797">${PHONE}</a>.</p><p><a href="/request-service/">Back to the request form</a></p></body></html>`;
+function page(status: number, heading: string, text: string, code = ""): Response {
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${heading} | ServePoint Canada</title></head><body style="font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.5"><h1>${heading}</h1><p>${text}</p><p>Email <a href="mailto:${DEFAULT_TO}">${DEFAULT_TO}</a> or call <a href="tel:+17782382797">${PHONE}</a>.</p><p><a href="/request-service/">Back to the request form</a></p>${code ? `<p style="color:#555;font-size:0.85rem">Error code: ${code}</p>` : ""}</body></html>`;
   return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
@@ -107,7 +108,7 @@ export async function POST(request: Request): Promise<Response> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     console.error("request-service: RESEND_API_KEY is not set");
-    return page(503, "Request not sent", "The form is not working right now, and your request was not received.");
+    return page(503, "Request not sent", "The form is not working right now, and your request was not received.", "missing-key");
   }
 
   const lines = [`Reference: ${ref}`, ""];
@@ -125,19 +126,29 @@ export async function POST(request: Request): Promise<Response> {
   const to = (process.env.FORM_TO_EMAIL || DEFAULT_TO).split(",").map((s) => s.trim()).filter(Boolean);
   const from = process.env.FORM_FROM_EMAIL || DEFAULT_FROM;
 
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to, reply_to: email, subject, text: lines.join("\n") }),
-    });
-    if (!res.ok) {
-      console.error(`request-service: Resend answered ${res.status}: ${await res.text()}`);
-      return page(502, "Request not sent", "The form is not working right now, and your request was not received.");
-    }
-  } catch (err) {
-    console.error("request-service: could not reach Resend", err);
-    return page(502, "Request not sent", "The form is not working right now, and your request was not received.");
+  // One email per recipient, so an address Resend refuses (for example before the domain is verified) does not stop
+  // the others. The request counts as received when at least one email was accepted.
+  const text = lines.join("\n");
+  const results = await Promise.all(
+    to.map(async (recipient) => {
+      try {
+        const res = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ from, to: [recipient], reply_to: email, subject, text }),
+        });
+        if (!res.ok) console.error(`request-service: Resend answered ${res.status} for ${recipient}: ${await res.text()}`);
+        return res.ok ? 0 : res.status;
+      } catch (err) {
+        console.error(`request-service: could not reach Resend for ${recipient}`, err);
+        return -1;
+      }
+    }),
+  );
+  // 0 is a sent copy, -1 a network failure, anything else Resend's HTTP status. The code helps diagnose without the logs.
+  if (!results.includes(0)) {
+    const code = [...new Set(results)].map((r) => (r === -1 ? "resend-unreachable" : `resend-${r}`)).join(" ");
+    return page(502, "Request not sent", "The form is not working right now, and your request was not received.", code);
   }
 
   return redirectTo(request, ref);

@@ -46,7 +46,7 @@ Environment variables (Vercel, Settings, Environment Variables, Production and P
 | Name | Value |
 |---|---|
 | `RESEND_API_KEY` | required. Resend, API Keys, Create API key (sending access) |
-| `FORM_TO_EMAIL` | where requests go. Default `serve@servepointcanada.com`. Several: comma separated |
+| `FORM_TO_EMAIL` | where requests go. Default `serve@servepointcanada.com`. Several: comma separated. Each address gets its own copy, so one refused address does not stop the others |
 | `FORM_FROM_EMAIL` | the sender. Default `ServePoint website <onboarding@resend.dev>`, which Resend delivers only to the address that owns the Resend account. To send to any address, verify `servepointcanada.com` in Resend (Domains, add the DNS records it lists at GoDaddy) and set for example `ServePoint website <website@servepointcanada.com>` |
 
 Redeploy after changing a variable. Unit tests: `npm run test:api`. Test submissions after launch: `docs/07` section 5.3.
