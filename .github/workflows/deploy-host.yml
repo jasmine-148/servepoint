@@ -1,0 +1,55 @@
+# Builds the site and uploads it to the Canadian web host over FTPS on every push to main.
+# Setup: servepoint-redesign/docs/17-deploy-canadian-host.md
+# Needs repository secrets FTP_SERVER, FTP_USERNAME, FTP_PASSWORD (and optionally FTP_SERVER_DIR).
+# Until those secrets exist the upload step is skipped, so the workflow does not fail for lack of them.
+name: Deploy to web host
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-host
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: servepoint-redesign
+    env:
+      HAS_FTP: ${{ secrets.FTP_SERVER != '' && secrets.FTP_USERNAME != '' && secrets.FTP_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: servepoint-redesign/package-lock.json
+
+      - run: npm ci
+
+      - name: Build
+        run: npm run build
+        env:
+          # Repository variables (Settings > Secrets and variables > Actions > Variables)
+          ALLOW_INDEXING: ${{ vars.ALLOW_INDEXING }}
+          ANALYTICS_HOST: ${{ vars.ANALYTICS_HOST }}
+
+      - name: Upload to host
+        if: env.HAS_FTP == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.6
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: servepoint-redesign/dist/
+          server-dir: ${{ secrets.FTP_SERVER_DIR || 'public_html/' }}
+
+      - name: Explain skipped upload
+        if: env.HAS_FTP != 'true'
+        run: echo "::notice::FTP secrets are not set yet, so the site was built but not uploaded. See servepoint-redesign/docs/17-deploy-canadian-host.md"
