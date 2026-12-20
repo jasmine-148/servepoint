@@ -23,7 +23,13 @@
     margin-top: var(--s-5);
   }
   .hero-copy h1 {
-    max-width: 15ch;
+    max-width: none;
+    /* Each sentence stays on one line, so shrink the type on the narrowest phones rather than overflow. */
+    font-size: min(var(--fs-h1), 9.5vw);
+  }
+  .hero-copy h1 .h1-line {
+    display: block;
+    white-space: nowrap;
   }
   .hero-copy .lead {
     max-width: 33rem;
@@ -933,7 +939,7 @@
       grid-template-columns: minmax(0, 1fr);
     }
     .hero-copy h1 {
-      max-width: 18ch;
+      max-width: none;
     }
     .sheet-wrap {
       margin-inline: 0 14px;
