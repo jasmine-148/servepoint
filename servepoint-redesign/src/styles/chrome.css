@@ -64,8 +64,7 @@
     transition: color var(--t-fast), background-color var(--t-fast);
   }
   .nav-link:hover,
-  .nav-link[aria-expanded="true"],
-  .nav-link:has(+ .mega:popover-open) {
+  .nav-link[aria-expanded="true"] {
     color: #ffffff;
     background: color-mix(in srgb, #ffffff 9%, transparent);
     text-decoration: none;
@@ -88,7 +87,7 @@
     height: 0.95em;
     transition: transform var(--t-base) var(--ease);
   }
-  .nav-link:has(+ .mega:popover-open) .icon {
+  .nav-link[aria-expanded="true"] .icon {
     transform: rotate(180deg);
   }
   .header-actions {
