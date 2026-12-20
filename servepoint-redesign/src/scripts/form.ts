@@ -1,4 +1,4 @@
-export {};
+import { site } from "../data/site";
 /**
  * Request form behaviour (docs/05 section 4, docs/07 section 5.1). Progressive enhancement: without script the form is a
  * single step. With script: two steps, validation on blur and submit, a summary, an optional "remember my firm details"
@@ -6,6 +6,7 @@ export {};
  */
 const REMEMBER_KEY = "sp-firm-details";
 const REF_KEY = "sp-reference";
+type SendResult = { ok: boolean; data: { ok?: boolean; ref?: string; code?: string } };
 const root = document.documentElement;
 
 type Variant = "process-serving" | "court-filing" | "corporate-search" | "not-sure";
@@ -28,6 +29,7 @@ function init(f: HTMLFormElement) {
   const variants = Array.from(f.querySelectorAll<HTMLElement>(".variant"));
   const get = (name: string) => f.elements.namedItem(name) as HTMLInputElement | null;
   const remember = f.querySelector<HTMLInputElement>("input[name='remember']")!;
+  const sendBtn = f.querySelector<HTMLButtonElement>("button[type='submit']")!;
   let started = false;
 
   const selectedService = () => (f.querySelector<HTMLInputElement>("input[name='service']:checked")?.value ?? "process-serving") as Variant;
@@ -260,7 +262,7 @@ function init(f: HTMLFormElement) {
   on("-edit1", () => go(1));
   on("-edit2", () => go(2));
 
-  // ---- Submit: validate, generate the reference, remember details, then post natively to the email function ----
+  // ---- Submit: validate, generate the reference, remember details, then send to the email function ----
   f.addEventListener("submit", (e) => {
     if (box.dataset.step !== "3") {
       e.preventDefault();
@@ -275,9 +277,31 @@ function init(f: HTMLFormElement) {
       if (remember.checked) localStorage.setItem(REMEMBER_KEY, JSON.stringify({ firm: get("firm")!.value, name: get("name")!.value, email: get("email")!.value, phone: get("phone")!.value }));
       else localStorage.removeItem(REMEMBER_KEY);
     } catch { /* ignore */ }
-    // The form posts to /api/request-service (api/request-service.ts), which emails the request and redirects to
-    // /request-service/received/?ref=<this reference>.
+    // Send with fetch, so the visitor stays on the form if sending fails. api/request-service.ts answers JSON to this
+    // request. Without script the browser posts natively and the function redirects instead.
+    e.preventDefault();
     track("request_submit");
+    sendBtn.disabled = true;
+    status.textContent = "Sending your request";
+    const body = new URLSearchParams();
+    new FormData(f).forEach((v, k) => body.append(k, String(v)));
+    fetch(f.action, { method: "POST", body, headers: { Accept: "application/json" } })
+      .then(async (res): Promise<SendResult> => ({ ok: res.ok, data: await res.json().catch(() => ({})) }))
+      .catch((): SendResult => ({ ok: false, data: { code: "offline" } }))
+      .then(({ ok, data }) => {
+        if (ok && data.ok) {
+          location.assign(`/request-service/received/?ref=${encodeURIComponent(data.ref || ref)}`);
+          return;
+        }
+        sendBtn.disabled = false;
+        status.textContent = stepLabel[3];
+        errList.innerHTML = "";
+        const li = document.createElement("li");
+        li.textContent = `Your request was not sent. Try again, or email ${site.email} or call ${site.phone.display}. Error code: ${data.code || "unknown"}.`;
+        errList.appendChild(li);
+        errBox.hidden = false;
+        errBox.focus();
+      });
   });
 
   root.classList.add("form-ready");

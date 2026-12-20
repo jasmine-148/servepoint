@@ -70,15 +70,38 @@ function makeReference(now = new Date()): string {
 
 function page(status: number, heading: string, text: string, code = ""): Response {
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${heading} | ServePoint Canada</title></head><body style="font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.5"><h1>${heading}</h1><p>${text}</p><p>Email <a href="mailto:${DEFAULT_TO}">${DEFAULT_TO}</a> or call <a href="tel:+17782382797">${PHONE}</a>.</p><p><a href="/request-service/">Back to the request form</a></p>${code ? `<p style="color:#555;font-size:0.85rem">Error code: ${code}</p>` : ""}</body></html>`;
-  return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  const headers: Record<string, string> = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
+  if (code) headers["X-Error-Code"] = code;
+  return new Response(html, { status, headers });
 }
 
 function redirectTo(request: Request, ref: string): Response {
   const url = new URL(`/request-service/received/?ref=${encodeURIComponent(ref)}`, request.url);
-  return new Response(null, { status: 303, headers: { Location: url.toString(), "Cache-Control": "no-store" } });
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Request received</title></head><body><p><a href="${url}">Continue</a></p></body></html>`;
+  return new Response(html, { status: 303, headers: { Location: url.toString(), "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+// The form's script sends Accept: application/json and gets JSON back, then opens the received page itself.
+// Without script the browser gets HTML: a 303 to the received page, or the error page.
+function wantsJson(request: Request): boolean {
+  return (request.headers.get("accept") ?? "").includes("application/json");
+}
+
+function json(status: number, body: Record<string, unknown>): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const res = await handle(request);
+  if (!wantsJson(request)) return res;
+  if (res.status === 303) {
+    const ref = new URL(res.headers.get("location")!).searchParams.get("ref");
+    return json(200, { ok: true, ref });
+  }
+  return json(res.status, { ok: false, code: res.headers.get("x-error-code") || `http-${res.status}` });
+}
+
+async function handle(request: Request): Promise<Response> {
   const length = Number(request.headers.get("content-length") ?? 0);
   if (length > 100_000) return page(413, "Request too large", "The request could not be sent.");
 
@@ -86,7 +109,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     form = await request.formData();
   } catch {
-    return page(400, "Request not sent", "The form could not be read.");
+    return page(400, "Request not sent", "The form could not be read.", "unreadable");
   }
 
   const one = (k: string) => clean(String(form.get(k) ?? ""));
@@ -102,7 +125,7 @@ export async function POST(request: Request): Promise<Response> {
   const name = one("name");
   const email = one("email");
   if (!firm || !name || !EMAIL_RE.test(email)) {
-    return page(400, "Request not sent", "Your firm, your name and a valid email address are needed. Go back and check those fields.");
+    return page(400, "Request not sent", "Your firm, your name and a valid email address are needed. Go back and check those fields.", "invalid-fields");
   }
 
   const apiKey = process.env.RESEND_API_KEY;

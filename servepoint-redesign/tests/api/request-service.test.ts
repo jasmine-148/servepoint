@@ -21,9 +21,9 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 
-function post(fields: [string, string][]): Promise<Response> {
+function post(fields: [string, string][], accept = "text/html"): Promise<Response> {
   const body = new URLSearchParams(fields);
-  return POST(new Request("https://servepointcanada.com/api/request-service", { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded" } }));
+  return POST(new Request("https://servepointcanada.com/api/request-service", { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: accept } }));
 }
 
 const base: [string, string][] = [
@@ -104,4 +104,23 @@ test("one refused recipient does not stop the others", async () => {
   assert.equal(sent.length, 2);
   refuse.add("owner@example.com");
   assert.equal((await post(base)).status, 502);
+});
+
+test("answers JSON to the form script: the reference on success, a code on failure", async () => {
+  const ok = await post(base, "application/json");
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("content-type"), "application/json; charset=utf-8");
+  assert.deepEqual(await ok.json(), { ok: true, ref: "SP-261220-AB2C" });
+  resendStatus = 403;
+  const failed = await post(base, "application/json");
+  assert.equal(failed.status, 502);
+  assert.deepEqual(await failed.json(), { ok: false, code: "resend-403" });
+  const invalid = await post(base.map(([k, v]) => (k === "email" ? [k, "x"] : [k, v])), "application/json");
+  assert.deepEqual(await invalid.json(), { ok: false, code: "invalid-fields" });
+});
+
+test("the no-script redirect carries an HTML body and content type", async () => {
+  const res = await post(base);
+  assert.equal(res.status, 303);
+  assert.match(res.headers.get("content-type")!, /^text\/html/);
 });
