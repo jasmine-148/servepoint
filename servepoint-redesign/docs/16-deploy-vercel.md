@@ -49,7 +49,9 @@ Environment variables (Vercel, Settings, Environment Variables, Production and P
 | `FORM_TO_EMAIL` | where requests go. Default `serve@servepointcanada.com`. Several: comma separated. Each address gets its own copy, so one refused address does not stop the others |
 | `FORM_FROM_EMAIL` | the sender. Default `ServePoint website <onboarding@resend.dev>`, which Resend delivers only to the address that owns the Resend account. To send to any address, verify `servepointcanada.com` in Resend (Domains, add the DNS records it lists at GoDaddy) and set for example `ServePoint website <website@servepointcanada.com>` |
 
-Redeploy after changing a variable. Unit tests: `npm run test:api`. Test submissions after launch: `docs/07` section 5.3.
+Redeploy after changing a variable. Unit tests: `npm run test:api`.
+
+If a request is not sent, the form shows an error code: `missing-key` (no `RESEND_API_KEY` in this deployment: check the name, that Production is ticked, then redeploy), `resend-401` (the key is wrong), `resend-403` (Resend refuses the recipient or sender: verify the domain, or send only to the Resend account's own address), `resend-unreachable` (network). The Vercel logs (search `request-service`) carry Resend's full answer. Test submissions after launch: `docs/07` section 5.3.
 
 The Netlify attributes (`data-netlify`, `netlify-honeypot`) stay on the form and do nothing on Vercel. If the site moves back to Netlify, set the form `action` back to `/request-service/received/`.
 
