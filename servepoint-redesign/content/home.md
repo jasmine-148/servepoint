@@ -3,7 +3,7 @@
 Source facts: `docs/09-copy-guidelines.md` section 4. Use as written, edit only to fit the layout. `[CONFIRM]` items map to `docs/12`.
 
 ## Hero
-**H1:** Process serving in Vancouver, BC
+**H1:** Documents Served. Service Proven.
 
 **Lead:** We serve legal documents for law firms in Vancouver and the Lower Mainland. Every attempt is recorded, and you receive a sworn affidavit of service when it is done.
 
