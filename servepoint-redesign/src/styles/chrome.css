@@ -127,13 +127,15 @@
   }
 
   /* ---------- Services menu (native popover) ---------- */
+  /* The menu's left edge lines up with the Services button. src/scripts/chrome.ts writes --mega-x (the button's left
+     edge) before it opens. The clamp keeps it 1rem inside the window, and without script it sits 1rem from the left. */
   .mega {
+    --mega-w: min(47rem, calc(100vw - 2rem));
     position: fixed;
     inset: auto;
     top: calc(var(--header-h) - 0.1rem);
-    left: 50%;
-    translate: -50% 0;
-    width: min(47rem, calc(100vw - 2rem));
+    left: clamp(1rem, var(--mega-x, 1rem), calc(100vw - var(--mega-w) - 1rem));
+    width: var(--mega-w);
     margin: 0;
     padding: 0;
     border: 1px solid color-mix(in srgb, #ffffff 14%, transparent);
@@ -144,7 +146,7 @@
     overflow: clip;
     opacity: 0;
     transform: translateY(-8px) scale(0.985);
-    transform-origin: top center;
+    transform-origin: top left;
     transition: opacity var(--t-base) var(--ease), transform var(--t-base) var(--ease), display var(--t-base) allow-discrete, overlay var(--t-base) allow-discrete;
   }
   .mega:popover-open {
