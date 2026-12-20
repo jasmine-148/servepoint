@@ -27,6 +27,10 @@ const mega = document.getElementById("mega");
 const trigger = document.getElementById("mega-trigger");
 if (mega && trigger && "showPopover" in mega) {
   let timer = 0;
+  // Line the menu up with the Services button however it opens (hover, click or keyboard). CSS keeps it inside the window.
+  mega.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState === "open") mega.style.setProperty("--mega-x", `${trigger.getBoundingClientRect().left}px`);
+  });
   const open = () => {
     window.clearTimeout(timer);
     if (fine.matches && !mega.matches(":popover-open")) (mega as HTMLElement & { showPopover(): void }).showPopover();
