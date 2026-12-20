@@ -19,6 +19,7 @@
     "test:a11y": "playwright test tests/a11y.spec.ts",
     "test:e2e": "playwright test tests/e2e",
     "test:csp": "playwright test tests/csp.spec.ts",
+    "test:api": "node --test tests/api/request-service.test.ts",
     "lighthouse": "npm run build && lhci autorun",
     "verify": "npm run build && npm run check && npm run test:a11y && npm run test:e2e && npm run test:csp && lhci autorun"
   },
